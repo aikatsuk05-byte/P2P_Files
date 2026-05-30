@@ -1,0 +1,37 @@
+package com.example.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// Professional Polish Palette
+val ProfBackground = Color(0xFFF3F4F9)
+val ProfTextPrimary = Color(0xFF1B1B1F)
+val ProfTextSecondary = Color(0xFF44474E)
+val ProfPrimaryBlue = Color(0xFF005FB0)
+val ProfSecondaryBlue = Color(0xFF7DAFE7)
+val ProfSurfaceWhite = Color(0xFFFFFFFF)
+val ProfSurfaceLightBlue = Color(0xFFD7E3FF)
+val ProfSurfaceSlateBlue = Color(0xFFDDE2F1)
+val ProfBorder = Color(0xFFC4C6D0)
+val ProfBorderLight = Color(0xFFE1E2EC)
+
+val SignalGreen = Color(0xFF2E7D32)
+val WarningOrange = Color(0xFFE65100)
+val ErrorRed = Color(0xFFC62828)
+
+// Legacy colors for backwards compatibility if needed
+val TechSlateBackground = ProfBackground
+val TechSurface = ProfSurfaceWhite
+val TechCardBg = ProfSurfaceSlateBlue
+val ElectricCyan = ProfPrimaryBlue
+val ElectricCyanLight = ProfSurfaceLightBlue
+val NeonPurple = Color(0xFF7954B4)
+val TextPrimary = ProfTextPrimary
+val TextSecondary = ProfTextSecondary
+
+val Purple80 = ProfPrimaryBlue
+val PurpleGrey80 = ProfSurfaceSlateBlue
+val Pink80 = Color(0xFF7954B4)
+
+val Purple40 = ProfPrimaryBlue
+val PurpleGrey40 = ProfSurfaceWhite
+val Pink40 = Color(0xFF7954B4)

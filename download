@@ -1,0 +1,89 @@
+package com.example.data
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface VirtualFileDao {
+    @Query("SELECT * FROM virtual_files ORDER BY timestamp DESC")
+    fun getAllFiles(): Flow<List<VirtualFile>>
+
+    @Query("SELECT * FROM virtual_files WHERE partition = :partition ORDER BY timestamp DESC")
+    fun getFilesByPartition(partition: String): Flow<List<VirtualFile>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertFile(file: VirtualFile)
+
+    @Update
+    suspend fun updateFile(file: VirtualFile)
+
+    @Query("DELETE FROM virtual_files WHERE id = :id")
+    suspend fun deleteFileById(id: Int)
+
+    @Query("DELETE FROM virtual_files WHERE partition = :partition")
+    suspend fun clearPartition(partition: String)
+}
+
+@Dao
+interface PeerNodeDao {
+    @Query("SELECT * FROM peer_nodes ORDER BY lastSeen DESC")
+    fun getAllPeers(): Flow<List<PeerNode>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPeer(peer: PeerNode)
+
+    @Query("UPDATE peer_nodes SET status = :status WHERE id = :id")
+    suspend fun updatePeerStatus(id: String, status: String)
+
+    @Query("DELETE FROM peer_nodes WHERE id = :id")
+    suspend fun deletePeerById(id: String)
+
+    @Query("DELETE FROM peer_nodes")
+    suspend fun deleteAllPeers()
+}
+
+@Dao
+interface TransferLogDao {
+    @Query("SELECT * FROM transfer_logs ORDER BY timestamp DESC")
+    fun getAllLogs(): Flow<List<TransferLog>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLog(log: TransferLog)
+
+    @Query("DELETE FROM transfer_logs")
+    suspend fun clearLogs()
+}
+
+@Database(entities = [VirtualFile::class, PeerNode::class, TransferLog::class], version = 1, exportSchema = false)
+abstract class AppDatabase : RoomDatabase() {
+    abstract fun virtualFileDao(): VirtualFileDao
+    abstract fun peerNodeDao(): PeerNodeDao
+    abstract fun transferLogDao(): TransferLogDao
+
+    companion object {
+        @Volatile
+        private var INSTANCE: AppDatabase? = null
+
+        fun getDatabase(context: Context): AppDatabase {
+            return INSTANCE ?: synchronized(this) {
+                val instance = Room.databaseBuilder(
+                    context.applicationContext,
+                    AppDatabase::class.java,
+                    "p2p_files_database"
+                )
+                .fallbackToDestructiveMigration()
+                .build()
+                INSTANCE = instance
+                instance
+            }
+        }
+    }
+}

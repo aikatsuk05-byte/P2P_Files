@@ -1,0 +1,1690 @@
+package com.example.ui
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.PeerNode
+import com.example.data.TransferLog
+import com.example.data.VirtualFile
+import com.example.ui.theme.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.cos
+import kotlin.math.sin
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun P2PMainScreen(
+    viewModel: P2PViewModel = viewModel(),
+    modifier: Modifier = Modifier
+) {
+    val localFiles by viewModel.localFiles.collectAsState()
+    val peerFiles by viewModel.peerFiles.collectAsState()
+    val unifiedFiles by viewModel.unifiedStorage.collectAsState()
+    val peers by viewModel.peerNodes.collectAsState()
+    val logs by viewModel.transferLogs.collectAsState()
+    val consoleMsgs by viewModel.consoleMessages.collectAsState()
+
+    val connectionSpeed by viewModel.connectionSpeed.collectAsState()
+    val activePeerName by viewModel.activePeerName.collectAsState()
+    val clipboardFile by viewModel.clipboardFile.collectAsState()
+    val isNegotiating by viewModel.isNegotiating.collectAsState()
+    val isTransferring by viewModel.isTransferring.collectAsState()
+    val transferProgress by viewModel.transferProgress.collectAsState()
+    val transferSpeed by viewModel.transferSpeed.collectAsState()
+
+    var activeTab by remember { mutableStateOf(0) } // 0: Dashboard, 1: File Explorer, 2: Connections & Logs
+    var showCreateFileDialog by remember { mutableStateOf(false) }
+    var fileToCreatePartition by remember { mutableStateOf("local") }
+
+    Scaffold(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("p2p_root_scaffold"),
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = ProfBackground,
+                    titleContentColor = ProfTextPrimary
+                ),
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = "P2P Logo",
+                            tint = ProfPrimaryBlue,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .testTag("top_bar_logo")
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "P2P_Files",
+                            style = TextStyle(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 21.sp,
+                                fontFamily = FontFamily.SansSerif,
+                                color = ProfTextPrimary
+                            )
+                        )
+                    }
+                },
+                actions = {
+                    // System status pill
+                    Box(
+                        modifier = Modifier
+                            .padding(end = 12.dp)
+                            .clip(RoundedCornerShape(100.dp))
+                            .background(if (activePeerName != null) SignalGreen.copy(alpha = 0.12f) else ProfBorderLight)
+                            .border(1.dp, if (activePeerName != null) SignalGreen else ProfTextSecondary.copy(alpha = 0.5f), RoundedCornerShape(100.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("system_status_pill")
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (activePeerName != null) SignalGreen else ProfTextSecondary)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (activePeerName != null) "UNIFIÉ ($connectionSpeed)" else "AUTONOME",
+                                style = TextStyle(
+                                    color = if (activePeerName != null) SignalGreen else ProfTextSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.SansSerif
+                                )
+                            )
+                        }
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            NavigationBar(
+                containerColor = ProfBackground,
+                tonalElevation = 0.dp,
+                modifier = Modifier
+                    .border(width = 1.dp, color = ProfBorderLight, shape = RoundedCornerShape(0.dp))
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .testTag("bottom_nav_bar")
+            ) {
+                NavigationBarItem(
+                    selected = activeTab == 0,
+                    onClick = { activeTab = 0 },
+                    icon = { Icon(Icons.Default.Home, contentDescription = "Dashboard Icon") },
+                    label = { Text("Home", fontWeight = if (activeTab == 0) FontWeight.Bold else FontWeight.Medium) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = ProfPrimaryBlue,
+                        selectedTextColor = ProfTextPrimary,
+                        indicatorColor = ProfSurfaceLightBlue,
+                        unselectedIconColor = ProfTextSecondary,
+                        unselectedTextColor = ProfTextSecondary
+                    ),
+                    modifier = Modifier.testTag("nav_tab_dashboard")
+                )
+                NavigationBarItem(
+                    selected = activeTab == 1,
+                    onClick = { activeTab = 1 },
+                    icon = { Icon(Icons.Default.FolderOpen, contentDescription = "Explorer Icon") },
+                    label = { Text("Sync File", fontWeight = if (activeTab == 1) FontWeight.Bold else FontWeight.Medium) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = ProfPrimaryBlue,
+                        selectedTextColor = ProfTextPrimary,
+                        indicatorColor = ProfSurfaceLightBlue,
+                        unselectedIconColor = ProfTextSecondary,
+                        unselectedTextColor = ProfTextSecondary
+                    ),
+                    modifier = Modifier.testTag("nav_tab_explorer")
+                )
+                NavigationBarItem(
+                    selected = activeTab == 2,
+                    onClick = { activeTab = 2 },
+                    icon = { Icon(Icons.Default.WifiTethering, contentDescription = "P2P Links") },
+                    label = { Text("Add Device", fontWeight = if (activeTab == 2) FontWeight.Bold else FontWeight.Medium) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = ProfPrimaryBlue,
+                        selectedTextColor = ProfTextPrimary,
+                        indicatorColor = ProfSurfaceLightBlue,
+                        unselectedIconColor = ProfTextSecondary,
+                        unselectedTextColor = ProfTextSecondary
+                    ),
+                    modifier = Modifier.testTag("nav_tab_network")
+                )
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .background(ProfBackground)
+        ) {
+            when (activeTab) {
+                0 -> DashboardScreen(
+                    peers = peers,
+                    activePeerName = activePeerName,
+                    linkSpeed = connectionSpeed,
+                    consoleMsgs = consoleMsgs,
+                    viewModel = viewModel,
+                    onNavigateToExplorer = { activeTab = 1 },
+                    onNavigateToNetwork = { activeTab = 2 }
+                )
+                1 -> FileExplorerScreen(
+                    unifiedFiles = unifiedFiles,
+                    localFiles = localFiles,
+                    peerFiles = peerFiles,
+                    activePeerName = activePeerName,
+                    clipboardFile = clipboardFile,
+                    viewModel = viewModel,
+                    onCreateFileRequested = { partition ->
+                        fileToCreatePartition = partition
+                        showCreateFileDialog = true
+                    }
+                )
+                2 -> ConnectionsAndHistoryScreen(
+                    peers = peers,
+                    isNegotiating = isNegotiating,
+                    activePeerName = activePeerName,
+                    logs = logs,
+                    viewModel = viewModel
+                )
+            }
+
+            // Transfer Overlays (Wi-Fi Direct Active Transport visualizer)
+            if (isTransferring) {
+                TransferAnimationDialog(
+                    fileName = clipboardFile?.name ?: "Données partagées",
+                    progress = transferProgress,
+                    speed = transferSpeed,
+                    isIncoming = clipboardFile?.partition == "local"
+                )
+            }
+
+            // Create Virtual File Dialog
+            if (showCreateFileDialog) {
+                CreateVirtualFileDialog(
+                    partition = fileToCreatePartition,
+                    onDismiss = { showCreateFileDialog = false },
+                    onConfirm = { name, size, type, content ->
+                        viewModel.createVirtualFile(name, size, type, fileToCreatePartition, content)
+                        showCreateFileDialog = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+// ==========================================
+// SCREEN 1: OS HOME & CORE P2P DASHBOARD
+// ==========================================
+@Composable
+fun DashboardScreen(
+    peers: List<PeerNode>,
+    activePeerName: String?,
+    linkSpeed: String,
+    consoleMsgs: List<ConsoleMessage>,
+    viewModel: P2PViewModel,
+    onNavigateToExplorer: () -> Unit,
+    onNavigateToNetwork: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp)
+            .testTag("dashboard_screen"),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Hero Section: Unified Storage Overview Card (Professional Polish Style)
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = ProfSurfaceWhite),
+                shape = RoundedCornerShape(28.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dashboard_hero_card")
+            ) {
+                Column(modifier = Modifier.padding(24.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "UNIFIED STORAGE",
+                                style = TextStyle(
+                                    color = ProfTextSecondary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 11.sp,
+                                    letterSpacing = 1.5.sp,
+                                    fontFamily = FontFamily.SansSerif
+                                )
+                            )
+                            Text(
+                                text = if (activePeerName != null) "1.28 TB" else "512 GB",
+                                style = TextStyle(
+                                    color = ProfTextPrimary,
+                                    fontWeight = FontWeight.Light,
+                                    fontSize = 32.sp,
+                                    fontFamily = FontFamily.SansSerif
+                                )
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(100.dp))
+                                .background(ProfBorderLight)
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (activePeerName != null) "P2P Active" else "Standalone",
+                                style = TextStyle(
+                                    color = if (activePeerName != null) ProfPrimaryBlue else ProfTextSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.SansSerif
+                                )
+                            )
+                        }
+                    }
+                    
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // Storage Bar Progress Indicator (Multi-segment)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(12.dp)
+                            .clip(CircleShape)
+                            .background(ProfBorderLight)
+                    ) {
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            // Local bar
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .weight(0.40f)
+                                    .background(ProfPrimaryBlue)
+                            )
+                            if (activePeerName != null) {
+                                // Linked P2P bar
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .weight(0.35f)
+                                        .background(ProfSecondaryBlue)
+                                )
+                            }
+                            // Empty remaining space
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .weight(if (activePeerName != null) 0.25f else 0.60f)
+                                    .background(Color.Transparent)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Storage Legend
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Start,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 16.dp)) {
+                            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(ProfPrimaryBlue))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Local (512GB)", fontSize = 11.sp, color = ProfTextSecondary, fontWeight = FontWeight.Medium)
+                        }
+                        if (activePeerName != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(ProfSecondaryBlue))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Linked P2P (768GB)", fontSize = 11.sp, color = ProfTextSecondary, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                    
+                    Spacer(modifier = Modifier.height(24.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Button(
+                            onClick = onNavigateToExplorer,
+                            colors = ButtonDefaults.buttonColors(containerColor = ProfPrimaryBlue),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1.0f)
+                                .height(44.dp)
+                                .testTag("btn_go_explorer")
+                        ) {
+                            Icon(Icons.Default.FolderOpen, contentDescription = "Disk Icon", tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Manage Files", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+
+                        Button(
+                            onClick = onNavigateToNetwork,
+                            colors = ButtonDefaults.buttonColors(containerColor = ProfSurfaceSlateBlue),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1.0f)
+                                .height(44.dp)
+                                .testTag("btn_go_network")
+                        ) {
+                            Icon(Icons.Default.WifiTethering, contentDescription = "P2P Links", tint = ProfPrimaryBlue, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Add Device", color = ProfPrimaryBlue, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Stats Row: Local Disk vs Network Mounting metrics
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Card(
+                    modifier = Modifier.weight(1f),
+                    colors = CardDefaults.cardColors(containerColor = ProfSurfaceWhite),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text("LOCAL DISK PARTITION", fontSize = 10.sp, color = ProfTextSecondary, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("128 GB / 512 GB", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = ProfTextPrimary)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LinearProgressIndicator(
+                            progress = { 0.25f },
+                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                            color = ProfPrimaryBlue,
+                            trackColor = ProfBorderLight
+                        )
+                    }
+                }
+
+                Card(
+                    modifier = Modifier.weight(1f),
+                    colors = CardDefaults.cardColors(containerColor = ProfSurfaceWhite),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text("P2P MOUNTED LINK", fontSize = 10.sp, color = ProfTextSecondary, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (activePeerName != null) "CONNECTED (+768GB)" else "DISCONNECTED",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (activePeerName != null) SignalGreen else ProfTextSecondary
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LinearProgressIndicator(
+                            progress = { if (activePeerName != null) 0.5f else 0f },
+                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                            color = ProfSecondaryBlue,
+                            trackColor = ProfBorderLight
+                        )
+                    }
+                }
+            }
+        }
+
+        // System Core P2P Status Indicator
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = ProfSurfaceWhite),
+                shape = RoundedCornerShape(16.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "ACTIVE NODES (WI-FI 7 P2P)",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ProfPrimaryBlue,
+                        letterSpacing = 1.sp
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(if (activePeerName != null) SignalGreen else WarningOrange)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (activePeerName != null) "Synchronized with $activePeerName" else "BLE Active Scan Passive",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ProfTextPrimary
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = if (activePeerName != null) "Physical link: Direct Wi-Fi Direct (1.2 Gbps)" else "Advertising P2P beacon frames",
+                                fontSize = 11.sp,
+                                color = ProfTextSecondary
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { viewModel.triggerScan() },
+                            modifier = Modifier
+                                .background(ProfSurfaceSlateBlue, CircleShape)
+                                .size(40.dp)
+                                .testTag("btn_refresh_discovery")
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh scan", tint = ProfPrimaryBlue, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Shell Live System Console (Terminal simulator)
+        item {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.KeyboardArrowRight, contentDescription = "Terminal", tint = ProfPrimaryBlue, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "P2P_Files_OS Log Terminal",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.SansSerif,
+                            color = ProfTextPrimary
+                        )
+                    }
+                    Text(
+                        text = "Vider console",
+                        fontSize = 11.sp,
+                        color = ProfPrimaryBlue,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.SansSerif,
+                        modifier = Modifier
+                            .clickable { viewModel.clearLogHistory() }
+                            .padding(4.dp)
+                            .testTag("btn_clear_console")
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF1E2129))
+                        .border(1.dp, ProfBorderLight, RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                ) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        reverseLayout = true
+                    ) {
+                        items(consoleMsgs.reversed()) { msg ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "> ",
+                                    color = ProfSecondaryBlue,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp
+                                )
+                                Text(
+                                    text = msg.text,
+                                    color = when (msg.type) {
+                                        "success" -> SignalGreen
+                                        "error" -> ErrorRed
+                                        "sync" -> ProfSecondaryBlue
+                                        "speed" -> ProfSecondaryBlue
+                                        else -> Color.White
+                                    },
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ==========================================
+// SCREEN 2: SYSTEM UNIFIED FILE EXPLORER
+// ==========================================
+@Composable
+fun FileExplorerScreen(
+    unifiedFiles: List<VirtualFile>,
+    localFiles: List<VirtualFile>,
+    peerFiles: List<VirtualFile>,
+    activePeerName: String?,
+    clipboardFile: VirtualFile?,
+    viewModel: P2PViewModel,
+    onCreateFileRequested: (String) -> Unit
+) {
+    var partitionFilter by remember { mutableStateOf("all") } // "all", "local", "peer"
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("file_explorer_screen")
+    ) {
+        // Partition Switcher Row (Presents other hard drives as network extensions)
+        Surface(
+            color = ProfSurfaceWhite,
+            tonalElevation = 1.dp,
+            modifier = Modifier.fillMaxWidth().border(width = 1.dp, color = ProfBorderLight)
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = "MOUNTED STORAGE DISKS (PARTITION TABLE)",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = ProfTextSecondary,
+                    fontFamily = FontFamily.SansSerif,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    letterSpacing = 1.sp
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PartitionButton(
+                        title = "All Disks",
+                        count = unifiedFiles.size,
+                        isSelected = partitionFilter == "all",
+                        onClick = { partitionFilter = "all" },
+                        color = ProfPrimaryBlue,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("partition_btn_all")
+                    )
+
+                    PartitionButton(
+                        title = "Local Lobe",
+                        count = localFiles.size,
+                        isSelected = partitionFilter == "local",
+                        onClick = { partitionFilter = "local" },
+                        color = ProfPrimaryBlue,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("partition_btn_local")
+                    )
+
+                    PartitionButton(
+                        title = if (activePeerName != null) "Remote Live" else "Remote Offline",
+                        count = if (activePeerName != null) peerFiles.size else 0,
+                        isSelected = partitionFilter == "peer",
+                        onClick = { 
+                            if (activePeerName != null) {
+                                partitionFilter = "peer"
+                             }
+                        },
+                        enabled = activePeerName != null,
+                        color = ProfPrimaryBlue,
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .testTag("partition_btn_peer")
+                    )
+                }
+            }
+        }
+
+        // Clipboard HUD Indicator
+        AnimatedVisibility(
+            visible = clipboardFile != null,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            if (clipboardFile != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ProfSurfaceLightBlue)
+                        .border(1.dp, ProfPrimaryBlue.copy(alpha = 0.3f), RoundedCornerShape(0.dp))
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .testTag("clipboard_hud")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.ContentPaste, contentDescription = "Clipboard icon", tint = ProfPrimaryBlue, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Collage prêt : ${clipboardFile.name} (${clipboardFile.formattedSize})",
+                                fontSize = 12.sp,
+                                color = ProfTextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.testTag("clipboard_file_text")
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // Paste Destination Selector Button
+                            val targetDestPartition = if (clipboardFile.partition == "local") "peer" else "local"
+                            Button(
+                                onClick = { viewModel.pasteClipboard(targetDestPartition) },
+                                colors = ButtonDefaults.buttonColors(containerColor = ProfPrimaryBlue),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier
+                                    .height(32.dp)
+                                    .testTag("btn_paste_action")
+                            ) {
+                                Text("PASTE MERGE", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Action Toolbar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "${
+                    when (partitionFilter) {
+                        "local" -> "LOCAL SECURE DISK PARTITION (/dev/sda1)"
+                        "peer" -> "P2P DIRECT REMOTE LINK (/net/${activePeerName?.replace(" ", "_")})"
+                        else -> "UNIFIED VIRTUAL FILE SYSTEMS"
+                    }
+                }",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.SansSerif,
+                color = ProfTextSecondary
+            )
+
+            // Add File Action
+            val targetActivePartition = if (partitionFilter == "peer") "peer" else "local"
+            Button(
+                onClick = { onCreateFileRequested(targetActivePartition) },
+                colors = ButtonDefaults.buttonColors(containerColor = ProfSurfaceWhite),
+                border = BorderStroke(1.dp, ProfPrimaryBlue),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .height(36.dp)
+                    .testTag("btn_add_virtual_file")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "New file icon", tint = ProfPrimaryBlue, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Crée Fichier", fontSize = 11.sp, color = ProfPrimaryBlue, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        // File List Layout
+        val displayedFiles = when (partitionFilter) {
+            "local" -> localFiles
+            "peer" -> peerFiles
+            else -> unifiedFiles
+        }
+
+        if (displayedFiles.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .testTag("empty_explorer_state"),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier.padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CloudQueue,
+                        contentDescription = "No file icon",
+                        tint = ProfTextSecondary.copy(alpha = 0.4f),
+                        modifier = Modifier.size(54.dp)
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = if (partitionFilter == "peer") "Partition Réseau Déconnectée\nAssurez-vous qu'un autre téléphone est connecté." else "Aucun fichier virtuel trouvé sur ce disque",
+                        color = ProfTextSecondary,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                        fontFamily = FontFamily.SansSerif
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 16.dp)
+                    .testTag("explorer_file_list"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 16.dp)
+            ) {
+                items(displayedFiles) { file ->
+                    FileItemRow(
+                        file = file,
+                        onCopy = { viewModel.copyFile(file) },
+                        onDelete = { viewModel.deleteFile(file.id, file.name) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PartitionButton(
+    title: String,
+    count: Int,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    color: Color = ProfPrimaryBlue
+) {
+    Card(
+        modifier = modifier
+            .alpha(if (enabled) 1.0f else 0.45f)
+            .clickable(enabled = enabled) { onClick() },
+        colors = CardDefaults.cardColors(
+            containerColor = if (isSelected) ProfSurfaceLightBlue else ProfSurfaceSlateBlue
+        ),
+        border = BorderStroke(
+            width = 1.6.dp,
+            color = if (isSelected) color else Color.Transparent
+        ),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            horizontalAlignment = Alignment.Start
+        ) {
+            Text(
+                text = title,
+                fontSize = 11.sp,
+                color = if (isSelected) color else ProfTextPrimary,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.SansSerif,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "$count fichiers",
+                fontSize = 10.sp,
+                color = ProfTextSecondary,
+                fontFamily = FontFamily.SansSerif
+            )
+        }
+    }
+}
+
+@Composable
+fun FileItemRow(
+    file: VirtualFile,
+    onCopy: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = ProfSurfaceWhite),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, ProfBorderLight, RoundedCornerShape(12.dp))
+            .testTag("file_item_${file.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Icon according to file type
+            val iconSelected = when (file.type) {
+                "image" -> Icons.Default.Image
+                "video" -> Icons.Default.Movie
+                "audio" -> Icons.Default.MusicNote
+                "archive" -> Icons.Default.Inventory2
+                else -> Icons.Default.Description
+            }
+            
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(
+                        if (file.partition == "local") ProfSurfaceLightBlue else ProfSurfaceSlateBlue
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = iconSelected,
+                    contentDescription = "File type logo",
+                    tint = if (file.partition == "local") ProfPrimaryBlue else Color(0xFF5C6BC0),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            // Text Metadata Detail
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = file.name,
+                    color = ProfTextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.testTag("file_title_${file.id}")
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${file.formattedSize}  •  ",
+                        color = ProfTextSecondary,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.SansSerif
+                    )
+                    
+                    // Partition Badge representing location as internal / merged extension
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(
+                                if (file.partition == "local") ProfSurfaceLightBlue else ProfSurfaceSlateBlue
+                            )
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = if (file.partition == "local") "LOCAL" else "P2P EXTENSION",
+                            fontSize = 8.sp,
+                            color = if (file.partition == "local") ProfPrimaryBlue else Color(0xFF5C6BC0),
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.SansSerif
+                        )
+                    }
+                }
+            }
+
+            // Commands Toolbar (Copy which represents Clipboard integration, Delete)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                IconButton(
+                    onClick = onCopy,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("action_copy_${file.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ContentCopy,
+                        contentDescription = "Copier vers le presse papier virtuel",
+                        tint = ProfPrimaryBlue,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("action_delete_${file.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Delete virtual file",
+                        tint = ErrorRed,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+
+// ==========================================
+// SCREEN 3: CONNECTIONS CENTRE & LOG HISTORY
+// ==========================================
+@Composable
+fun ConnectionsAndHistoryScreen(
+    peers: List<PeerNode>,
+    isNegotiating: Boolean,
+    activePeerName: String?,
+    logs: List<TransferLog>,
+    viewModel: P2PViewModel
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp)
+            .testTag("connections_screen"),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // BLE Scanning section
+        Card(
+            colors = CardDefaults.cardColors(containerColor = ProfSurfaceWhite),
+            shape = RoundedCornerShape(20.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "LOCAL DIRECT DISCOVERY",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ProfPrimaryBlue,
+                            letterSpacing = 1.sp
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Scan for nearby BLE & Wi-Fi Direct lobes",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = ProfTextPrimary
+                        )
+                    }
+
+                    Button(
+                        onClick = { viewModel.triggerScan() },
+                        colors = ButtonDefaults.buttonColors(containerColor = ProfPrimaryBlue),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .height(38.dp)
+                            .testTag("btn_trigger_ble_scan")
+                    ) {
+                        Text("Scan Now", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                if (peers.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No discoverable devices found. Touch Scan.",
+                            fontSize = 12.sp,
+                            color = ProfTextSecondary,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        peers.forEach { peer ->
+                            PeerNodeRow(
+                                peer = peer,
+                                isNegotiating = isNegotiating,
+                                isCurrentlyConnected = activePeerName == peer.name,
+                                onConnect = { viewModel.initiateConnection(peer) },
+                                onDisconnect = { viewModel.disconnectPeer(peer) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Wi-Fi 7 Direct Tunnel Speed Readout Panel
+        if (activePeerName != null) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = ProfSurfaceWhite),
+                shape = RoundedCornerShape(16.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, SignalGreen.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .background(SignalGreen.copy(alpha = 0.12f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Speed, contentDescription = "Speed rate icon", tint = SignalGreen, modifier = Modifier.size(24.dp))
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column {
+                        Text(
+                            text = "Wi-Fi 7 P2P Direct Connection",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ProfTextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Physical link speed 1.25 Gbps connected over P2P Direct carrier.",
+                            fontSize = 10.sp,
+                            color = ProfTextSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        // Transfer logs section
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "P2P MOUNTED DATA COPIER LOGS",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = ProfTextSecondary,
+                modifier = Modifier.padding(bottom = 6.dp),
+                letterSpacing = 1.sp
+            )
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = ProfSurfaceWhite),
+                shape = RoundedCornerShape(20.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (logs.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No virtual sync operations logged yet",
+                            color = ProfTextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(logs) { log ->
+                            TransferLogItem(log = log)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PeerNodeRow(
+    peer: PeerNode,
+    isNegotiating: Boolean,
+    isCurrentlyConnected: Boolean,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(ProfSurfaceSlateBlue)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            // Screen representation
+            Icon(
+                imageVector = Icons.Default.PhoneAndroid,
+                contentDescription = "Device phone icon",
+                tint = if (isCurrentlyConnected) ProfPrimaryBlue else ProfTextSecondary,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                Text(
+                    text = peer.name,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = ProfTextPrimary
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.NetworkWifi,
+                        contentDescription = "DB network icon",
+                        tint = ProfTextSecondary,
+                        modifier = Modifier.size(10.dp)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = "Signal: ${peer.signalStrength}%  •  IP: ${peer.ipAddress}",
+                        fontSize = 10.sp,
+                        color = ProfTextSecondary
+                    )
+                }
+            }
+        }
+
+        // Connection Action Button (BLE handshake initiating Wi-Fi direct)
+        if (isCurrentlyConnected) {
+            Button(
+                onClick = onDisconnect,
+                colors = ButtonDefaults.buttonColors(containerColor = ErrorRed.copy(alpha = 0.12f)),
+                border = BorderStroke(1.dp, ErrorRed),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .height(34.dp)
+                    .testTag("action_disconnect_${peer.id}")
+            ) {
+                Text("DISMOUNT", fontSize = 10.sp, color = ErrorRed, fontWeight = FontWeight.Bold)
+            }
+        } else {
+            Button(
+                onClick = { if (!isNegotiating) onConnect() },
+                enabled = !isNegotiating,
+                colors = ButtonDefaults.buttonColors(containerColor = if (peer.status == "NEGOTIATING") WarningOrange else ProfPrimaryBlue),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .height(34.dp)
+                    .testTag("action_connect_${peer.id}")
+            ) {
+                if (peer.status == "NEGOTIATING") {
+                    CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 2.dp, color = Color.White)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("NEGOTIATING", fontSize = 9.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                } else {
+                    Text("MOUNT DRIVE", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TransferLogItem(log: TransferLog) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .background(
+                        if (log.direction == "PUSH") ProfSurfaceLightBlue else ProfSurfaceSlateBlue, CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (log.direction == "PUSH") Icons.Default.ArrowForward else Icons.Default.ArrowBack,
+                    contentDescription = "Transfer direct logo",
+                    tint = if (log.direction == "PUSH") ProfPrimaryBlue else Color(0xFF5C6BC0),
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+                Text(log.fileName, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ProfTextPrimary)
+                Text("Target: ${log.peerName}", fontSize = 10.sp, color = ProfTextSecondary)
+            }
+        }
+
+        Column(horizontalAlignment = Alignment.End) {
+            Text(log.formattedSpeed, fontSize = 12.sp, color = SignalGreen, fontWeight = FontWeight.Bold)
+            Text("${log.durationMs} ms", fontSize = 10.sp, color = ProfTextSecondary)
+        }
+    }
+}
+
+
+// ==========================================
+// M3 ANIMATED DIALOGS & OVERLAYS
+// ==========================================
+@Composable
+fun TransferAnimationDialog(
+    fileName: String,
+    progress: Float,
+    speed: Double,
+    isIncoming: Boolean
+) {
+    Dialog(onDismissRequest = {}) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = ProfSurfaceWhite),
+            shape = RoundedCornerShape(24.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, ProfPrimaryBlue.copy(alpha = 0.5f), RoundedCornerShape(24.dp))
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "HIGH SPEED DIRECT TUNNEL",
+                    style = TextStyle(
+                        fontFamily = FontFamily.SansSerif,
+                        color = ProfPrimaryBlue,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.5.sp
+                    )
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // High-Speed Particle Canvas (Direct beam simulation)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(100.dp)
+                ) {
+                    P2PBeamVisualizer(progress = progress, isPush = !isIncoming)
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = fileName,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = ProfTextPrimary,
+                    maxLines = 1,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (isIncoming) "PULL d'informations vers local" else "PUSH d'informations vers extension",
+                    fontSize = 11.sp,
+                    color = ProfTextSecondary,
+                    fontFamily = FontFamily.SansSerif
+                )
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // Progress Indicator
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape),
+                    color = ProfPrimaryBlue,
+                    trackColor = ProfBorderLight
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(horizontalAlignment = Alignment.Start) {
+                        Text("DÉBIT SOUVERAIN", fontSize = 9.sp, color = ProfTextSecondary, fontFamily = FontFamily.SansSerif)
+                        Text(
+                            text = "${String.format("%.1f", speed)} MB/s",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SignalGreen,
+                            fontFamily = FontFamily.SansSerif
+                        )
+                    }
+
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("PROGRESSION", fontSize = 9.sp, color = ProfTextSecondary, fontFamily = FontFamily.SansSerif)
+                        Text(
+                            text = "${(progress * 100).toInt()}%",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ProfPrimaryBlue,
+                            fontFamily = FontFamily.SansSerif
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun P2PBeamVisualizer(progress: Float, isPush: Boolean) {
+    val infiniteTransition = rememberInfiniteTransition(label = "particles")
+    val waveOffset by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 2 * Math.PI.toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "waveOffset"
+    )
+
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val width = size.width
+        val height = size.height
+
+        // Draw node endpoints
+        val nodeRadius = 14f
+        val leftNode = Offset(nodeRadius + 20f, height / 2)
+        val rightNode = Offset(width - nodeRadius - 20f, height / 2)
+
+        // Draw direct tunnel envelope
+        drawRoundRect(
+            color = ProfSurfaceSlateBlue,
+            topLeft = Offset(leftNode.x, height / 2 - 25f),
+            size = androidx.compose.ui.geometry.Size(rightNode.x - leftNode.x, 50f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(12f)
+        )
+
+        // Wave curve connecting nodes representing direct wireless channels
+        val points = 50
+        val segmentLength = (rightNode.x - leftNode.x) / points
+        for (i in 0 until points) {
+            val startX = leftNode.x + i * segmentLength
+            val endX = startX + segmentLength
+
+            val startY = height / 2 + sin((i * 0.3f) + waveOffset) * 12f
+            val endY = height / 2 + sin(((i + 1) * 0.3f) + waveOffset) * 12f
+
+            val alphaFactor = if (startX / width < progress) 1.0f else 0.25f
+            drawLine(
+                color = ProfPrimaryBlue.copy(alpha = alphaFactor * 0.45f),
+                start = Offset(startX, startY),
+                end = Offset(endX, endY),
+                strokeWidth = 3f
+            )
+        }
+
+        // Animated Pulse flowing package packets
+        val pulseCount = 7
+        for (p in 0 until pulseCount) {
+            val fraction = (progress + (p.toFloat() / pulseCount)) % 1.0f
+            val xPos = if (isPush) {
+                leftNode.x + fraction * (rightNode.x - leftNode.x)
+            } else {
+                rightNode.x - fraction * (rightNode.x - leftNode.x)
+            }
+            val yPos = height / 2 + sin((fraction * points * 0.3f) + waveOffset) * 12f
+
+            drawCircle(
+                color = if (isPush) ProfPrimaryBlue else Color(0xFF5C6BC0),
+                radius = 7f,
+                center = Offset(xPos, yPos),
+                alpha = (1.0f - fraction) * 0.85f
+            )
+        }
+
+        // Endpoint circular frames
+        drawCircle(
+            color = ProfSurfaceWhite,
+            radius = nodeRadius + 3f,
+            center = leftNode
+        )
+        drawCircle(
+            color = ProfPrimaryBlue,
+            radius = nodeRadius,
+            center = leftNode,
+            style = Stroke(width = 3f)
+        )
+        // Central LED dot
+        drawCircle(
+            color = ProfPrimaryBlue,
+            radius = 5f,
+            center = leftNode
+        )
+
+        drawCircle(
+            color = ProfSurfaceWhite,
+            radius = nodeRadius + 3f,
+            center = rightNode
+        )
+        drawCircle(
+            color = Color(0xFF5C6BC0),
+            radius = nodeRadius,
+            center = rightNode,
+            style = Stroke(width = 3f)
+        )
+        drawCircle(
+            color = Color(0xFF5C6BC0),
+            radius = 5f,
+            center = rightNode
+        )
+    }
+}
+
+@Composable
+fun CreateVirtualFileDialog(
+    partition: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String, Double, String, String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var sizeStr by remember { mutableStateOf("5.4") }
+    var type by remember { mutableStateOf("document") } // "document", "image", "video", "audio", "archive"
+    var content by remember { mutableStateOf("") }
+
+    val typeOptions = listOf("document", "image", "video", "audio", "archive")
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = ProfSurfaceWhite),
+            shape = RoundedCornerShape(20.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, ProfBorderLight, RoundedCornerShape(20.dp))
+                .testTag("create_file_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(24.dp)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    text = "CRÉATION DE FICHIER VIRTUEL",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = ProfPrimaryBlue,
+                    letterSpacing = 1.sp,
+                    modifier = Modifier.testTag("dialog_title_create")
+                )
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nom du fichier", fontSize = 11.sp) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ProfPrimaryBlue,
+                        focusedTextColor = ProfTextPrimary,
+                        unfocusedTextColor = ProfTextPrimary,
+                        unfocusedLabelColor = ProfTextSecondary,
+                        focusedLabelColor = ProfPrimaryBlue
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("input_file_name")
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = sizeStr,
+                        onValueChange = { sizeStr = it },
+                        label = { Text("Taille (MB)", fontSize = 11.sp) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = ProfPrimaryBlue,
+                            focusedTextColor = ProfTextPrimary,
+                            unfocusedTextColor = ProfTextPrimary,
+                            unfocusedLabelColor = ProfTextSecondary,
+                            focusedLabelColor = ProfPrimaryBlue
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("input_file_size")
+                    )
+
+                    // Compact select row
+                    Box(modifier = Modifier.weight(1.5f)) {
+                        var expanded by remember { mutableStateOf(false) }
+                        Button(
+                            onClick = { expanded = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = ProfSurfaceSlateBlue),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                                .border(1.dp, ProfBorderLight, RoundedCornerShape(8.dp))
+                                .testTag("btn_select_type")
+                        ) {
+                            Text(type.uppercase(), color = ProfTextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        DropdownMenu(
+                            expanded = expanded,
+                            onDismissRequest = { expanded = false },
+                            modifier = Modifier.background(ProfSurfaceWhite)
+                        ) {
+                            typeOptions.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(option.uppercase(), color = ProfPrimaryBlue, fontWeight = FontWeight.Bold) },
+                                    onClick = {
+                                        type = option
+                                        expanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = content,
+                    onValueChange = { content = it },
+                    label = { Text("Description/Contenu", fontSize = 11.sp) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ProfPrimaryBlue,
+                        focusedTextColor = ProfTextPrimary,
+                        unfocusedTextColor = ProfTextPrimary,
+                        unfocusedLabelColor = ProfTextSecondary,
+                        focusedLabelColor = ProfPrimaryBlue
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(80.dp)
+                        .testTag("input_file_content")
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("btn_close_dialog")
+                    ) {
+                        Text("ANNULER", color = ErrorRed, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            val actualName = if (name.isBlank()) "unnamed_data" else name
+                            val actualSize = sizeStr.toDoubleOrNull() ?: 1.0
+                            onConfirm(actualName, actualSize, type, content)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ProfPrimaryBlue),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.testTag("btn_confirm_dialog")
+                    ) {
+                        Text("CRÉER DISQUE", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+    }
+}
